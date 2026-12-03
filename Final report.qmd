@@ -1,0 +1,206 @@
+---
+title: "Final Report"
+author: "Donovan Wilson"
+format: typst
+editor: visual
+---
+
+## Introduction and Background
+
+For my study, I decided to investigate wealth inequality across the United State. Wealth inequality is already a known issue that is reflected in data from the US Federal Reserve, where we can see greater increases in wealth in populations that are already in a high-income percentile (Federal Reserve). I was interested to know if states with a higher average income would have higher or lower poverty rates. If income and poverty are both high, that indicates that wealth is heavily concentrated in a small population, but if income is high and poverty is low then that indicates that wealth is more evenly distributed throughout the state.
+
+Wealth inequality is a well known issue, and past research has been done on it. In a report from the Pew Research Center, with the wealth gap facing a sharp increase from 2001. Higher income households typically see the most gain in wealth, with low income households facing the least overall change. In 2025, high income households owned about 58 times the median wealth of lower income households (Horowitz & Fry). Knowing this, I wanted to know if this would be reflected in US census data, and how it would be reflected in poverty rates.
+
+## Adjustments from Initial Proposal
+
+As I worked through my study, I realized I had to make some adjustments from my original proposal. While my topic of study stayed the same, I had to make some adjustments to my scope in order to simplify it for this project.
+
+I originally wanted to pull data from all US states and territories included in the US Census, but as I attempted to look for trends and patterns, I realized that was far too broad of a data set to work with. I narrowed my study to five states: Massachusetts, California, Texas, Florida, and North Carolina. The first four were chosen because in 2026 they rank the highest in education, economic size, economic momentum and tourism respectively. I chose to include North Carolina as it is the state most relevant to to us (at the moment) and it provides a more neutral data point. In an expansion of this study I would also include the four lowest states in each of the ranking areas, and a few more middle-ground states.
+
+## Methodology
+
+The methods of analyzing the data were largely not impacted by the change in scope, though some adjustments were made from what was originally proposed.
+
+For this study were need to focus on two variables: average state income and state poverty rates. In order to compare the two, I will scale the poverty rate up to be more similar to average income. I will graph the values of each variable for each of the five focus states, and do this over several years in order to identify trends. I will look at 2010, 2015, 2019 (2020 data incomplete), and 2025.
+
+After I identify the general trend, I'll run a regression test to identify if average income and poverty rates are meaningfully connected.
+
+After analyzing the data alone, I will also look into areas where there were sharp changes in either poverty rate or income, and research what may have happened on a state or national level to cause the sudden change.
+
+## Data Preparation
+
+I first loaded in relevant R packages to my work space, which included tidyverse, tidycensus, and ggplot2. I also defined the years I would be looking at so they are all stored in a single value as ‘years’
+
+```{r warning=FALSE, message=FALSE}
+#load packages
+library(tidyverse)
+library(readxl)
+library(sf)
+library(tidycensus)
+library(ggplot2)
+
+#define what years are being used
+years <- c(2010, 2015, 2019, 2025)
+```
+
+With the work space set up, I loaded in relevant census data for the relevant years into a single table. Income data and poverty rate data were initially loaded in as separate data sets, so I then joined them together so all the data was in a single data set, therefore easier to work with in later code. I then filtered the data to only include the states I was looking at for this study, so in this final working data set there are five states with two rows each for each year, so we are looking at a total of only 20 rows. An additional variable called ‘pr_scaled’ is also added to the data set, however it is not new information, only re-scaled values of the poverty rate so it can be shown side-by-side with average income. Statistical analysis and all other aspects of this study are done using the original poverty rate percent, the scaled version is only for later visuals.
+
+```{r warning=FALSE, message=FALSE}
+#state income data
+state_income_all <- map_dfr(years, ~ get_acs(
+  geography = "state",
+  variables = "B19013_001",
+  year = .x,
+  survey = "acs1"
+), .id = "year_index")
+
+state_income_all <- state_income_all |> 
+  rename(estimated_income = estimate) 
+
+state_income_all <- state_income_all |> 
+  rename(income_moe = moe)
+```
+
+```{r warning=FALSE, message=FALSE}
+#state poverty rate data
+state_poverty_all <- map_dfr(years, ~ get_acs(
+  geography = "state",
+  variables = c(poverty_rate = 'S1701_C03_001'),
+  year = .x,
+  survey = "acs1"
+), .id = "year_index")
+
+state_poverty_all <- state_poverty_all |> 
+  rename(estimated_poverty_rate = estimate)
+
+state_poverty_all <- state_poverty_all |> 
+  rename(poverty_moe = moe)
+```
+
+```{r warning=FALSE, message=FALSE}
+#join all data into one dataset and filter for only the states being looked at in this study
+total_data <- full_join(state_income_all, state_poverty_all, by = c('year_index', 'NAME'))
+
+#scale poverty rate to improve visuals and for ease of comparison
+scale_factor <- max(total_data$estimated_income) / max(total_data$estimated_poverty_rate)
+
+total_data <- total_data |> 
+  mutate(pr_scaled = estimated_poverty_rate*scale_factor)
+
+focus_states_only <- total_data |> 
+  filter(NAME %in% c('Massachusetts', 
+                     'California', 
+                     'Texas', 
+                     'Florida', 
+                     'North Carolina'))
+```
+
+## Visualizations
+
+A line graph was used as the visualization for this study, since we are looking at and comparing trends over time for multiple variables. Using our cleaned data, we get the resulting graph.
+
+```{r warning=FALSE, message=FALSE}
+#comparison
+ggplot(focus_states_only, aes(x = year_index)) +
+  geom_line(aes(y = estimated_income, group = NAME, color = NAME, linetype = 'Income (USD)')) +
+  geom_line(aes(y = pr_scaled, group = NAME, color = NAME, linetype = 'Poverty Rate (% Rescaled)')) +
+  scale_x_discrete(limits = c('1', '2', '3', '4'),
+                   labels = c('1'='2010', '2'='2015', '3'='2019', '4'='2025')) +
+  labs(x = 'Year',
+       y = NULL,
+       title = 'Average Income vs. Poverty Rate (Scaled)',
+       color = 'State',
+       linetype = 'Variable') +
+  theme_minimal()
+```
+
+For clarity, I have also included additional line graphs that display the data for income and poverty rate separately.
+
+```{r warning=FALSE, message=FALSE}
+#income_only 
+ggplot(focus_states_only, aes(x = year_index, y = estimated_income, group = NAME, color = NAME)) +
+  geom_line(linewidth = 1) +
+  geom_point() +
+  scale_x_discrete(limits = c('1', '2', '3', '4'),
+                   labels = c('1'='2010', '2'='2015', '3'='2019', '4'='2025')) +
+  labs(x = 'Year',
+       y = 'Average State Income (USD)',
+       title = 'Average Yearly Income by State',
+       color = 'State') +
+  theme_minimal()
+
+
+#pr_only (unscaled)
+ggplot(focus_states_only, aes(x = year_index, y = estimated_poverty_rate, group = NAME, color = NAME)) +
+  geom_line(linewidth = 1) +
+  geom_point() +
+  scale_x_discrete(limits = c('1', '2', '3', '4'),
+                   labels = c('1'='2010', '2'='2015', '3'='2019', '4'='2025')) +
+  labs(x = 'Year',
+       y = 'State Poverty Rate (%)',
+       title = 'Yearly Poverty Rate by State',
+       color = 'State') +
+  theme_minimal()
+```
+
+## Analysis
+
+These visuals show us a general trend that we expected. States with a higher average income also have a lower poverty rate. We see that as average income increases, poverty rate decreases. However, as we see in figure 1, average income increases at a faster rate than poverty rate decreases. Therefore, our data does reflect wealth inequality, since if income was increasing more for the population in poverty, the rate of poverty decrease would be closer to a one-to-one ratio to the income increase.
+
+Looking at the data for individual states, they all follow the same trend at about the same rates. The main deviation we see in this data, however, is in Massachusetts between 2019 and 2025. We see a slight increase in poverty rate, instead of the slight decrease we see in other states. This is unusual, because we otherwise see Massachusetts follow the same trend as other states, even though they start at a much lower poverty rate.
+
+Through running our regression analysis, we can see the significant statistical relationship between average income and poverty rate, and identify how we our model reflects the changes over time. The main statistic outputs we are looking at are p-value and adjusted R\^2, as we want to determine if the two variables are dependent on one another (p-value) and how well our model show this relationship (R\^2). This relationship is also seen as a negative correlation, as depicted in the regression plots. For clarity, I ran the regression analysis twice to confirm that poverty rate and income are dependent on each other, not just in one direction.
+
+```{r warning=FALSE, message=FALSE}
+income_is_dependent <- lm(estimated_income ~ estimated_poverty_rate, data = focus_states_only)
+
+
+pr_is_dependent <- lm(estimated_poverty_rate ~ estimated_income, data = focus_states_only)
+
+
+summary(income_is_dependent)
+summary(pr_is_dependent)
+
+```
+
+```{r warning=FALSE, message=FALSE}
+ggplot(focus_states_only, aes(x = estimated_income , y = estimated_poverty_rate )) +
+  geom_point() +
+  geom_smooth(method = "lm", se = TRUE) +
+  labs(title = "Poverty Rate is Dependent",
+       x = "Income",
+       y = "Poverty Rate") +
+  theme_minimal()
+
+
+
+ggplot(focus_states_only, aes(x = estimated_poverty_rate , y = estimated_income )) +
+  geom_point() +
+  geom_smooth(method = "lm", se = TRUE) +
+  labs(title = "Income is Dependent",
+       x = "Poverty Rate",
+       y = "Income") +
+  theme_minimal()
+```
+
+The results of our regression analysis give us the outputs p-value=0.000002332 and adjusted R\^2=0.7036. According to our p-value, the results are statistically significant since it falls below the standard significance value of 0.05. R\^2 explains how much of the variation we can explain with our model, and the value we were given in our regression analysis approximates to \~70%, so our model is highly predictive. This allows us to conclude that income and poverty rates are dependent on each other, and is well reflected in this model.
+
+## Real-World Application
+
+Looking at real-world events, we can evaluate what may have influenced the observed changes over time. One of the most notable events is the COVID-19 pandemic and subsequent quarantine. As we know, the economy of the US was impacted by the shutdown, causing increased prices for everyday essentials, like groceries. As many businesses shut down or were forced to work form home, some jobs were laid off completely and had no income. Lower income jobs were the most heavily impacted by the shutdown, and as a result lower income households were heavily impacted by the economic changes. This caused the wealth inequality gap to widen, as higher income jobs and other forms of income (ex: stock) had alternate options to work and were less impacted.
+
+Another factor that can account for the slower decrease in poverty rate is how the poverty threshold, which already differs between states, tends to shift each year. The threshold is revisited and adjusted to account for the affects of inflation. What this means for our data is that even when households below the poverty threshold that see an increase in income may rise above the the threshold, the readjustment may put them below again. This isn't a flaw or a negative impact on communities, however, since this allows households to maintain benefits where you must remain below the threshold to stay qualified.
+
+Keeping all this in mind, we can consider the real-world applications of this data. One of the main reasons for wealth inequality is unequal wealth-building opportunities, such as investments and stocks. We can better address these accessibility issues by improving overall financial literacy and opportunity to a wider population. Including these opportunities and education in public schools or as a standard resource all students know about and can access, similar to the scale of access to SAT and ACT testing. We can also address the wealth gap we are currently seeing by addressing exactly how the gap grows so significantly, such as through limiting the amount that can be invested in stocks or placing higher taxes on wealth-building methods such as stocks.
+
+One of the biggest issue is simply that income and minimum wage has not kept up with inflation, which is felt the most by lower income households and those working for hourly pay. Fortunately, this issue is already being addressed in some states. In North Carolina, NC House Bill 353 has been passed with the goal of increasing minimum wage to better reflect the impact of inflation, starting by increase minimum wage from \$7.25 to \$18 and hour by 2030. We can also work towards minimizing the impact of inflation on low income households by focusing on maintaining affordability of essentials, such as groceries and housing.
+
+## Conclusion
+
+Overall, this study has shown that census data can be used to visualize wealth inequality in the US. Using this, we can identify and track changes that either improve or worsen the wealth gap, and using this information we can work towards developing policy to minimize the negative impacts the wealth gap has on the population, and possibly work towards shrinking that gap.
+
+## Works Cited
+
+*The Fed - Distribution: Distribution of Household Wealth in the U.S. since 1989*. (2024, September 20). Www.Federalreserve.Gov. https://www.federalreserve.gov/releases/z1/dataviz/dfa/distribute/chart/
+
+Horowitz, J. M., & Fry, R. (2026, October 14). *Trends in income and wealth inequality*. Pew Research Center. https://www.pewresearch.org/social-trends/2026/10/14/trends-in-income-and-wealth-inequality-2026/
